@@ -1,8 +1,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include "../hdr/compat.h"
-#include "../hdr/blobwt.h"
+#include "../include/compat.h"
+#include "../include/blobwt.h"
 
 // Les droits sont stockés comme ceux de "chmod" : 644 signifie rw-r--r--.
 

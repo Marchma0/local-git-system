@@ -1,7 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include "../hdr/commit.h"
+#include "../include/commit.h"
 
 // Un commit est une table de hachage clé -> valeur, enregistrée une paire par ligne :
 // "clé : valeur" (la valeur peut contenir des espaces).

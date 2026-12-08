@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include "../hdr/hash.h"
+#include "../include/hash.h"
 
 // Implémentation de SHA-256 (FIPS 180-4), sans dépendre de la commande sha256sum.
 

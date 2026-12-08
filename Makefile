@@ -5,7 +5,7 @@ CFLAGS += -std=gnu11
 BIN = myGit
 LIB_SRC = $(filter-out src/mygit.c,$(wildcard src/*.c))
 LIB_OBJ = $(LIB_SRC:src/%.c=obj/%.o)
-HEADERS = $(wildcard hdr/*.h)
+HEADERS = $(wildcard include/*.h)
 
 all: $(BIN)
 

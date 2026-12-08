@@ -1,7 +1,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include "../hdr/checkout.h"
+#include "../include/checkout.h"
 
 // Chemin du fichier d'un WorkTree, ou NULL si le hash est vide ou invalide.
 char* workTreePath(char* hash){

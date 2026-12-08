@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../hdr/merge.h"
+#include "../include/merge.h"
 
 // Fusionne deux WorkTree. Les éléments présents des deux côtés avec un contenu
 // ou des droits différents sont ajoutés à *conflicts et exclus du résultat.

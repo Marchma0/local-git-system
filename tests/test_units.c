@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../hdr/mygit.h"
+#include "../include/mygit.h"
 
 static int failures = 0;
 

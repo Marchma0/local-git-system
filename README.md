@@ -65,16 +65,7 @@ Pour les choix 1 à 3, un commit qui retire les versions écartées est créé s
 
 ## Fonctionnement interne
 
-| Fichier ou dossier | Contenu |
-|---|---|
-| `.refs/` | Une référence par fichier (`master`, `HEAD`, autres branches), contenant le hash d'un commit |
-| `.current_branch` | Nom de la branche courante |
-| `.add` | Zone de préparation |
-| `ab/cdef…` | Copie d'un fichier, rangée selon son hash SHA-256 |
-| `ab/cdef….t` | Contenu d'un dossier : une ligne `nom<TAB>hash<TAB>droits` par élément |
-| `ab/cdef….c` | Commit : lignes `clé : valeur` (`tree`, `predecessor`, `merged_predecessor`, `message`) |
-
-Le code est découpé par notion : `hash.c` (SHA-256), `list.c`, `file.c`, `worktree.c` et `blobwt.c` (contenu des dossiers), `commit.c`, `ref.c`, `branch.c`, `checkout.c`, `merge.c`, et `mygit.c` (commandes).
+Format des fichiers, organisation du code et déroulement d'une fusion : [docs/format-interne.md](docs/format-interne.md).
 
 ## Tests
 
@@ -91,3 +82,13 @@ Cela lance des tests unitaires (`tests/test_units.c`) puis un scénario complet 
 - La fusion compare les éléments de premier niveau : un dossier modifié des deux côtés est un seul conflit.
 - Au plus 1 000 éléments par dossier. Les noms ne doivent contenir ni tabulation ni retour à la ligne.
 - Sous Windows, seuls les droits en lecture et écriture sont conservés.
+
+## Structure
+
+```
+src/        code C (un fichier par notion, mygit.c pour les commandes)
+include/    en-têtes (.h)
+tests/      tests unitaires et scénario complet
+docs/       format interne et fonctionnement
+Makefile    compilation (make) et tests (make test)
+```

@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include "../hdr/branch.h"
+#include "../include/branch.h"
 
 void initBranch(){
 	if (writeFile(".current_branch", "master") != 0){

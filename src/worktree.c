@@ -1,8 +1,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../hdr/worktree.h"
-#include "../hdr/file.h"
+#include "../include/worktree.h"
+#include "../include/file.h"
 
 // Format d'une ligne : nom<TAB>hash<TAB>mode ; hash vaut "(null)" s'il est absent.
 

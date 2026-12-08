@@ -1,8 +1,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../hdr/list.h"
-#include "../hdr/file.h"
+#include "../include/list.h"
+#include "../include/file.h"
 
 // strndup n'existe pas partout (MinGW notamment).
 static char* copy_n(const char* s, size_t n){

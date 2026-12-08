@@ -2,8 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
-#include "../hdr/compat.h"
-#include "../hdr/file.h"
+#include "../include/compat.h"
+#include "../include/file.h"
 
 // Liste des éléments d'un dossier (sans "." ni ".."), ou NULL en cas d'erreur.
 List* listdir(char* root_dir){

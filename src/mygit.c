@@ -1,7 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include "../hdr/mygit.h"
+#include "../include/mygit.h"
 
 static void usage(const char* prog){
     printf("Utilisation :\n");

@@ -1,8 +1,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include "../hdr/compat.h"
-#include "../hdr/ref.h"
+#include "../include/compat.h"
+#include "../include/ref.h"
 
 // Les références (branches et HEAD) sont des fichiers de .refs/ contenant un hash.
 
