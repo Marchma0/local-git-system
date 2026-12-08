@@ -1,43 +1,31 @@
 CC = gcc
-CFLAGS = -Wall -g
-SRC = src/
-OBJ = obj/
+CFLAGS ?= -Wall -Wextra -g
+CFLAGS += -std=gnu11
 
-all: mygit
+BIN = myGit
+LIB_SRC = $(filter-out src/mygit.c,$(wildcard src/*.c))
+LIB_OBJ = $(LIB_SRC:src/%.c=obj/%.o)
+HEADERS = $(wildcard hdr/*.h)
 
-mygit: hash.o list.o file.o worktree.o blobwt.o commit.o ref.o branch.o checkout.o merge.o $(SRC)mygit.c
-	$(CC) $(CFLAGS) -o myGit $(OBJ)hash.o $(OBJ)list.o $(OBJ)file.o $(OBJ)worktree.o $(OBJ)blobwt.o $(OBJ)commit.o $(OBJ)ref.o $(OBJ)branch.o $(OBJ)checkout.o $(OBJ)merge.o $(SRC)mygit.c
+all: $(BIN)
 
-hash.o: $(SRC)hash.c
-	$(CC) $(CFLAGS) -c $(SRC)hash.c -o $(OBJ)hash.o
+$(BIN): $(LIB_OBJ) obj/mygit.o
+	$(CC) $(CFLAGS) -o $@ $^
 
-list.o: $(SRC)list.c
-	$(CC) $(CFLAGS) -c $(SRC)list.c -o $(OBJ)list.o
+obj/%.o: src/%.c $(HEADERS) | obj
+	$(CC) $(CFLAGS) -c $< -o $@
 
-file.o: $(SRC)hash.c $(SRC)list.c $(SRC)file.c
-	$(CC) $(CFLAGS) -c $(SRC)file.c -o $(OBJ)file.o
+obj:
+	mkdir -p obj
 
-worktree.o: $(SRC)worktree.c
-	$(CC) $(CFLAGS) -c $(SRC)worktree.c -o $(OBJ)worktree.o
+tests/test_units: tests/test_units.c $(LIB_OBJ) $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ tests/test_units.c $(LIB_OBJ)
 
-blobwt.o: $(SRC)blobwt.c
-	$(CC) $(CFLAGS) -c $(SRC)blobwt.c -o $(OBJ)blobwt.o
-
-commit.o: $(SRC)commit.c
-	$(CC) $(CFLAGS) -c $(SRC)commit.c -o $(OBJ)commit.o
-
-ref.o: $(SRC)ref.c
-	$(CC) $(CFLAGS) -c $(SRC)ref.c -o $(OBJ)ref.o
-
-branch.o: $(SRC)branch.c
-	$(CC) $(CFLAGS) -c $(SRC)branch.c -o $(OBJ)branch.o
-
-checkout.o: $(SRC)checkout.c
-	$(CC) $(CFLAGS) -c $(SRC)checkout.c -o $(OBJ)checkout.o
-
-merge.o : $(SRC)merge.c
-	$(CC) $(CFLAGS) -c $(SRC)merge.c -o $(OBJ)merge.o
-
+test: $(BIN) tests/test_units
+	./tests/test_units
+	sh tests/scenario.sh
 
 clean:
-	rm -f $(OBJ)*.o myGit
+	rm -rf obj $(BIN) $(BIN).exe tests/test_units tests/test_units.exe
+
+.PHONY: all test clean

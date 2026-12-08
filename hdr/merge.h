@@ -12,7 +12,7 @@
 
 //Fonctions
 WorkTree *mergeWorkTrees(WorkTree *wt1, WorkTree *wt2, List **conflicts);
-List* merge(char* remote_branch, char* message);
+int merge(char* remote_branch, char* message, List** conflicts);
 void createDeletionCommit(char *branch, List *conflicts, char* message);
 
 

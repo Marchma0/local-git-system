@@ -15,7 +15,7 @@ void restoreCommit(char *hash);
 void myGitCheckoutBranch(char *branch);
 List *filterList(List * L, char *pattern);
 int sizeList(List *L);
-void myGitCheckoutCommit(char* pattern);
+int myGitCheckoutCommit(char* pattern);
 
 
 #endif

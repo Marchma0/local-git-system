@@ -1,271 +1,297 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #include "../hdr/mygit.h"
 
-int main(int argc, char* argv[]){
+static void usage(const char* prog){
+    printf("Utilisation :\n");
+    printf("  %s init : initialise le dépôt dans le dossier courant\n", prog);
+    printf("  %s refs-list : affiche toutes les références\n", prog);
+    printf("  %s create-ref <nom> [hash] : crée ou modifie une référence\n", prog);
+    printf("  %s delete-ref <nom> : supprime une référence\n", prog);
+    printf("  %s add <élément> [<élément> ...] : prépare des fichiers ou dossiers pour le prochain commit\n", prog);
+    printf("  %s add-list : affiche la zone de préparation\n", prog);
+    printf("  %s clear-add : vide la zone de préparation\n", prog);
+    printf("  %s commit <branche> [-m <message>] : enregistre un commit sur la branche\n", prog);
+    printf("  %s get-current-branch : affiche la branche courante\n", prog);
+    printf("  %s branch <nom> : crée une branche\n", prog);
+    printf("  %s branch-print <nom> : affiche les commits d'une branche\n", prog);
+    printf("  %s checkout-branch <nom> : se place sur une branche\n", prog);
+    printf("  %s checkout-commit <début du hash> : se place sur un commit\n", prog);
+    printf("  %s merge <branche> [message] : fusionne la branche dans la branche courante\n", prog);
+}
 
-    if(argc == 1){
-        printf("Utilisation : \n");
-        printf("%s \033[31minit\033[0m : Initialise le repertoire de references.\n", argv[0]);
-        printf("%s \033[31mlist-refs \033[0m: Affiche toutes les references existantes.\n", argv[0]);
-        printf("%s \033[31mcreate-ref <name> <hash> \033[0m: Cree la reference <name> qui pointe vers le commit correspondant au hash donne.\n", argv[0]);
-        printf("%s \033[31mdelete-ref <name> \033[0m: Supprime la reference name.\n", argv[0]);
-        printf("%s \033[31madd <elem> [<elem2> <elem3> ...] \033[0m: Ajoute un ou plusieurs fichiers/repertoires a la zone de preparation (pour faire partie du prochain commit).\n", argv[0]);
-        printf("%s \033[31mlist-add \033[0m: Affiche le contenu de la zone de preparation.\n", argv[0]);
-        printf("%s \033[31mclear-add \033[0m: Vide la zone de preparation.\n", argv[0]);
-        printf("%s \033[31mcommit <branch-name> [-m <message>] \033[0m: Effectue un commit sur une branche, avec ou sans message descriptif.\n", argv[0]);
-        printf("%s \033[31mget-current-branch \033[0m: Affiche le nom de la branche courrante\n", argv[0]);
-        printf("%s \033[31mbranch <branch-name>\033[0m: Crée la branche de nom <branch-name>\n", argv[0]);
-        printf("%s \033[31mbranch-print <branch-name>\033[0m: Affiche le hash de tous les commits de la branche\n", argv[0]);
-        printf("%s \033[31mcheckout-branch <branch-name>\033[0m: Réalise un déplacement de branche\n", argv[0]);
-        printf("%s \033[31mcheckout-commit <pattern>\033[0m: Réalise un déplacement de commit qui commence par <pattern>\n", argv[0]);
-        printf("%s \033[31mmerge\033[0m <branch> [message]: Fusionne la branche courrante et <branch>\n", argv[0]);
-        return 0 ; 
+// Vérifie qu'il y a au moins n arguments après la commande.
+static int needArgs(int argc, int n, const char* syntax){
+    if (argc - 2 < n){
+        printf("Utilisation : %s\n", syntax);
+        return 0;
     }
+    return 1;
+}
 
+// Concatène argv[from..argc-1] séparés par des espaces (NULL s'il n'y en a pas).
+// Les retours à la ligne sont remplacés par des espaces.
+static char* joinArgs(int argc, char* argv[], int from){
+    if (from >= argc){
+        return NULL;
+    }
+    size_t len = 1;
+    for (int i = from; i < argc; i++){
+        len += strlen(argv[i]) + 1;
+    }
+    char* res = malloc(len);
+    res[0] = '\0';
+    for (int i = from; i < argc; i++){
+        strcat(res, argv[i]);
+        if (i < argc - 1){
+            strcat(res, " ");
+        }
+    }
+    for (char* p = res; *p; p++){
+        if (*p == '\n' || *p == '\r'){
+            *p = ' ';
+        }
+    }
+    return res;
+}
 
+// Demande un nombre entre min et max (0 si l'entrée est fermée).
+static int askChoice(int min, int max){
+    char line[64];
+    while (fgets(line, sizeof(line), stdin) != NULL){
+        int choice = atoi(line);
+        if (choice >= min && choice <= max){
+            return choice;
+        }
+        printf("Veuillez entrer un nombre entre %d et %d : ", min, max);
+        fflush(stdout);
+    }
+    return 0;
+}
 
-    if(strcmp(argv[1], "init")==0){
+static void printMergeResult(int res, char* current, char* remote){
+    if (res == 0){
+        printf("Fusion de %s dans %s terminée.\n", remote, current);
+    } else if (res == 1){
+        printf("Des conflits subsistent entre %s et %s.\n", current, remote);
+    }
+}
+
+static int commandMerge(int argc, char* argv[]){
+    char* remote = argv[2];
+    if (!branchExists(remote)){
+        printf("La branche %s n'existe pas.\n", remote);
+        return 1;
+    }
+    char* current = getCurrentBranch();
+    if (current == NULL){
+        return 1;
+    }
+    char* msg = joinArgs(argc, argv, 3);
+    List* conflicts = NULL;
+    int res = merge(remote, msg, &conflicts);
+
+    if (res == 1){
+        printf("Impossible de fusionner : %d élément(s) en conflit.\n", sizeList(conflicts));
+        for (Cell* c = *conflicts; c != NULL; c = c->next){
+            printf(" - %s\n", c->data);
+        }
+        printf("1. Garder les versions de la branche courante (%s)\n", current);
+        printf("2. Garder les versions de l'autre branche (%s)\n", remote);
+        printf("3. Choisir pour chaque élément\n");
+        printf("4. Annuler\n");
+        printf("Votre choix : ");
+        fflush(stdout);
+        int choice = askChoice(1, 4);
+        char* deletion_msg = "Suppression des conflits avant fusion";
+        List* new_conflicts = NULL;
+
+        switch (choice){
+        case 1:
+            createDeletionCommit(remote, conflicts, deletion_msg);
+            res = merge(remote, msg, &new_conflicts);
+            printMergeResult(res, current, remote);
+            break;
+        case 2:
+            createDeletionCommit(current, conflicts, deletion_msg);
+            res = merge(remote, msg, &new_conflicts);
+            printMergeResult(res, current, remote);
+            break;
+        case 3: {
+            List* remote_suppr = initList();
+            List* current_suppr = initList();
+            for(Cell *file = *conflicts; file != NULL; file = file->next){
+                printf("Pour %s, quelle version garder ?\n1. %s\n2. %s\nVotre choix : ",
+                       file->data, current, remote);
+                fflush(stdout);
+                int c = askChoice(1, 2);
+                if (c == 0){
+                    break;
+                }
+                insertFirst(c == 1 ? remote_suppr : current_suppr, buildCell(file->data));
+            }
+            if (*current_suppr) createDeletionCommit(current, current_suppr, deletion_msg);
+            if (*remote_suppr) createDeletionCommit(remote, remote_suppr, deletion_msg);
+            res = merge(remote, msg, &new_conflicts);
+            printMergeResult(res, current, remote);
+            freeList(remote_suppr);
+            freeList(current_suppr);
+            break;
+        }
+        default:
+            printf("Fusion annulée.\n");
+            break;
+        }
+        freeList(new_conflicts);
+    } else{
+        printMergeResult(res, current, remote);
+    }
+    freeList(conflicts);
+    free(msg);
+    free(current);
+    return res == 0 ? 0 : 1;
+}
+
+int main(int argc, char* argv[]){
+    if(argc == 1 || strcmp(argv[1], "help") == 0 || strcmp(argv[1], "--help") == 0){
+        usage(argv[0]);
+        return 0;
+    }
+    char* cmd = argv[1];
+
+    if(strcmp(cmd, "init")==0){
         initRefs();
         initBranch();
+        printf("Dépôt initialisé.\n");
         return 0;
     }
 
-    if(strcmp(argv[1],"refs-list")==0){
-        printf("REFS : \n");
-        if(file_exists(".refs")){
-            List* L = listdir(".refs");
-            for(Cell* ptr=*L; ptr!=NULL; ptr=ptr->next){
-                if(ptr->data[0]=='.'){
-                    continue;
-                }
-                char* content = getRef(ptr->data);
-                printf("- %s \t %s \n", ptr->data, content);
-                free(content);
+    if (!file_exists(".refs")){
+        printf("Aucun dépôt ici : lancez d'abord \"%s init\".\n", argv[0]);
+        return 1;
+    }
+
+    if(strcmp(cmd, "refs-list")==0 || strcmp(cmd, "list-refs")==0){
+        printf("REFS :\n");
+        List* L = listdir(".refs");
+        for(Cell* ptr = L ? *L : NULL; ptr != NULL; ptr = ptr->next){
+            if(ptr->data[0] == '.'){
+                continue;
             }
-            freeList(L);
+            char* content = getRef(ptr->data);
+            printf("- %s \t %s\n", ptr->data, content ? content : "");
+            free(content);
         }
+        freeList(L);
         return 0;
     }
 
-    if(strcmp(argv[1], "create-ref")==0){
-        if(argv[3]==NULL){
-            createUpdateRef(argv[2], "");
-            return 0;
-        }
-        createUpdateRef(argv[2], argv[3]);
+    if(strcmp(cmd, "create-ref")==0){
+        if (!needArgs(argc, 1, "create-ref <nom> [hash]")) return 1;
+        createUpdateRef(argv[2], argc > 3 ? argv[3] : "");
         return 0;
     }
 
-    if(strcmp(argv[1], "delete-ref")==0){
+    if(strcmp(cmd, "delete-ref")==0){
+        if (!needArgs(argc, 1, "delete-ref <nom>")) return 1;
         deleteRef(argv[2]);
         return 0;
     }
 
-    if(strcmp(argv[1],"add")==0){
+    if(strcmp(cmd, "add")==0){
+        if (!needArgs(argc, 1, "add <élément> [<élément> ...]")) return 1;
         for(int i=2; i<argc; i++){
             myGitAdd(argv[i]);
         }
         return 0;
     }
 
-    if(strcmp(argv[1], "clear-add")==0){
-        system("rm .add");
+    if(strcmp(cmd, "clear-add")==0){
+        remove(".add");
         return 0;
     }
 
-    if(strcmp(argv[1], "add-list")==0){
-        printf("Zone de preparation : \n");
-        if(file_exists(".add")){
-            WorkTree* wt = ftwt (".add");
+    if(strcmp(cmd, "add-list")==0 || strcmp(cmd, "list-add")==0){
+        printf("Zone de préparation :\n");
+        WorkTree* wt = ftwt(".add");
+        if (wt != NULL){
             char* tmp = wtts(wt);
-            printf("%s \n", tmp);
+            printf("%s", tmp);
             free(tmp);
             freeWT(wt);
         }
         return 0;
     }
 
-    if(strcmp(argv[1], "commit")==0){
-        if(strcmp(argv[3], "-m")==0){
-            myGitCommit(argv[2], argv[4]);
+    if(strcmp(cmd, "commit")==0){
+        if (!needArgs(argc, 1, "commit <branche> [-m <message>]")) return 1;
+        char* msg = NULL;
+        if (argc > 3){
+            if (strcmp(argv[3], "-m") != 0 || argc < 5){
+                printf("Utilisation : commit <branche> [-m <message>]\n");
+                return 1;
+            }
+            msg = joinArgs(argc, argv, 4);
         }
-        else{
-            myGitCommit(argv[2], NULL);
-        }
+        myGitCommit(argv[2], msg);
+        free(msg);
         return 0;
     }
 
-     if(strcmp(argv[1], "get-current-branch")==0){
+    if(strcmp(cmd, "get-current-branch")==0){
         char * current_branch = getCurrentBranch();
-        printf("La branche courrante est %s\n", current_branch);
+        if (current_branch == NULL) return 1;
+        printf("La branche courante est %s\n", current_branch);
         free(current_branch);
         return 0;
     }
 
-    if(strcmp(argv[1], "branch")==0){
+    if(strcmp(cmd, "branch")==0){
+        if (!needArgs(argc, 1, "branch <nom>")) return 1;
         if(branchExists(argv[2])){
-            printf("La branche %s existe déjà...\n", argv[2]);
+            printf("La branche %s existe déjà.\n", argv[2]);
+            return 1;
         }
-        else {
-            createBranch(argv[2]);
-            printf("La branche %s a été crée...\n", argv[2]);
-        }
+        createBranch(argv[2]);
+        printf("La branche %s a été créée.\n", argv[2]);
         return 0;
     }
 
-    if(strcmp(argv[1], "branch-print")==0){
+    if(strcmp(cmd, "branch-print")==0){
+        if (!needArgs(argc, 1, "branch-print <nom>")) return 1;
         if(!branchExists(argv[2])){
-            printf("La branche %s n'existe pas...\n", argv[2]);
+            printf("La branche %s n'existe pas.\n", argv[2]);
+            return 1;
         }
-        else {
-            printBranch(argv[2]);
-        }
+        printBranch(argv[2]);
         return 0;
     }
 
-    if(strcmp(argv[1], "checkout-branch")==0){
+    if(strcmp(cmd, "checkout-branch")==0){
+        if (!needArgs(argc, 1, "checkout-branch <nom>")) return 1;
         if(!branchExists(argv[2])){
-            printf("La branche %s n'existe pas...\n", argv[2]);
+            printf("La branche %s n'existe pas.\n", argv[2]);
+            return 1;
         }
-        else {
-            myGitCheckoutBranch(argv[2]);
-            printf("Réstauration de la branche %s\n", argv[2]);
-        }
+        myGitCheckoutBranch(argv[2]);
+        printf("Branche courante : %s\n", argv[2]);
         return 0;
     }
 
-    if(strcmp(argv[1], "checkout-commit")==0){
-        myGitCheckoutCommit(argv[2]);
-        printf("Déplacement de commit vers %s\n", argv[2]);
-        return 0;      
-    }
-
-    if(strcmp(argv[1], "merge")==0){
-        if(branchExists(argv[2])==0){
-            printf("La branche %s n'existe pas.\n", argv[2]); 
-        }
-        else {
-            char *current_branch = getCurrentBranch();
-
-            size_t size = sizeof(char) * 100;
-            char *msg = malloc(size);
-            memset(msg, 0, size);
-
-            char delim[2] = "\0";
-
-            for(int i = 2; ++i < argc;*delim = ' '){
-                if(size >= strlen(msg) + strlen(argv[i])){
-                    size <<= 2; msg = realloc(msg, size);
-                }
-                strcat(msg, argv[i]);
-                strcat(msg, delim);
-            }
-
-            List *conflitcs = merge(argv[2], strlen(msg) ? msg : NULL);
-
-            if(conflitcs == NULL){
-                printf("Fusion de la branche %s et %s accompli!\n", current_branch, argv[2]);
-            }
-            else {
-                printf("Impossible de fusionner, il y a conflit :\n");
-                printf("1. Garder les fichier de la branche courrante (%s)\n", current_branch);
-                printf("2. Garder les fichier de l'autre branche (%s)\n", argv[2]);
-                printf("3. Choisir manuellement les fichiers à garder (%d fichiers)\n", sizeList(conflitcs));
-                printf("4. Annuler\n");
-                printf("Votre choix : ");
-
-                int choice = -1;
-                do {
-                    scanf("%d", &choice);
-                    printf("RESET\n");
-                    if(choice < 1 || choice > 4){
-                        printf("Veuillez entrez un nombre entre 1 et 4 : ");
-                        fflush(stdin);
-                    }
-                }while(choice < 1 || choice > 4);
-                
-                List *new_conflitcts = NULL;
-
-                switch (choice)
-                {
-                
-                case 1:
-                    createDeletionCommit(argv[2], conflitcs, msg);
-                    new_conflitcts = merge(current_branch, argv[2]);
-                    printf("Vous avez choisis de garder les fichier de la branche courrante (%s). ", current_branch);
-
-                    if(new_conflitcts == NULL){
-                        printf("Les branches ont été correctement fusionné!\n");
-                    }
-                    else {
-                        printf("La branche %s et %s connaisse encore des conflits après la supression de celle ci\n", current_branch, argv[2]);
-                    }
-
-                    break;
-
-                case 2:
-                    createDeletionCommit(current_branch, conflitcs, msg);
-                    new_conflitcts = merge(current_branch, argv[2]);
-                    printf("Vous avez choisis de garder les fichier l'autre branche (%s). ", argv[2]);
-
-                    if(new_conflitcts == NULL){
-                        printf("Fin des conflits!\nLes branches ont été correctement fusionné!\n");
-                    }
-                    else {
-                        printf("La branche %s et %s connaisse encore des conflits après la supression de celle ci\n", current_branch, argv[2]);
-                    }
-
-                    break;
-
-                case 3:
-                {
-                    List* remote_suppr = initList();
-                    List* current_suppr = initList();
-
-                    for(Cell *file = *conflitcs; file != NULL; file = file->next){
-                        choice = -1;
-                        printf("Pour le fichier %s, de quel branche garde-t-on le fichier ?\n1. %s\n2. %s\nVotre choix : ", file->data, current_branch, argv[2]);                        
-                        do {
-                            scanf("%d", &choice);
-                            if(choice < 1 || choice > 2){
-                                printf("Choix invalide, votre choix : ");
-                                fflush(stdin);
-                            }
-                        }while(choice < 1 || choice > 2);
-
-                        insertFirst((choice == 1 ? remote_suppr : current_suppr), buildCell(file->data));
-                    }
-
-                    createDeletionCommit(current_branch, current_suppr, msg);
-                    createDeletionCommit(argv[2], remote_suppr, msg);
-                    List *new_conflitcts = merge(current_branch, msg);
-
-                    if(new_conflitcts == NULL){
-                        printf("Fin des conflits!\nLes branches ont été correctement fusionné!\n");
-                    }
-                    else {
-                        printf("La branche %s et %s connaisse encore des conflits après la supression de celle ci", current_branch, argv[2]);
-                    }
-
-                    break;
-                }
-
-                case 4:
-                    printf("Fusion annullé...\n");
-                    break;
-                
-                default:
-                    printf("Choix inconnue, annulation...\n");
-                    break;
-                }
-            }
-        }
+    if(strcmp(cmd, "checkout-commit")==0){
+        if (!needArgs(argc, 1, "checkout-commit <début du hash>")) return 1;
+        if (myGitCheckoutCommit(argv[2]) != 0) return 1;
+        printf("Déplacé sur le commit commençant par %s\n", argv[2]);
         return 0;
     }
-    
-    return 0;
+
+    if(strcmp(cmd, "merge")==0){
+        if (!needArgs(argc, 1, "merge <branche> [message]")) return 1;
+        return commandMerge(argc, argv);
+    }
+
+    printf("Commande inconnue : %s\n\n", cmd);
+    usage(argv[0]);
+    return 1;
 }

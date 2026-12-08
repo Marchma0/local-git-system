@@ -3,239 +3,155 @@
 #include <string.h>
 #include "../hdr/merge.h"
 
+// Fusionne deux WorkTree. Les éléments présents des deux côtés avec un contenu
+// ou des droits différents sont ajoutés à *conflicts et exclus du résultat.
 WorkTree *mergeWorkTrees(WorkTree *wt1, WorkTree *wt2, List **conflicts){
     WorkTree *wt = initWorkTree();
 
-  // Recherche des conflits
-    if(wt1){
-    for(int i = 0; i < wt1->n; i++)
-        for(int j = 0; j < wt2->n; j++)
-            if( (!strcmp(wt1->tab[i].name, wt2->tab[j].name)) && ( (strcmp(wt1->tab[i].hash, wt2->tab[j].hash)) || (wt1->tab[i].mode != wt2->tab[j].mode) ) )
-                insertFirst(*conflicts, buildCell(wt1->tab[i].name));
-    }
-
-  // On rajoute les éléments de wt1
-    if(wt1){
+    if (wt1 && wt2){
         for(int i = 0; i < wt1->n; i++){
-            Cell* tmp = searchList(*conflicts, wt1->tab[i].name);
-            if(!tmp){
-                appendWorkTree(wt, wt1->tab[i].name, wt1->tab[i].hash, wt1->tab[i].mode);
+            int j = inWorkTree(wt2, wt1->tab[i].name);
+            if (j == -1){
+                continue;
             }
-        }
-    }
-    // On rajoute les éléments de wt2
-    if(wt2){
-        for(int i = 0; i < wt2->n; i++){
-            Cell* tmp2 = searchList(*conflicts, wt2->tab[i].name);
-            if(!tmp2){
-                appendWorkTree(wt, wt2->tab[i].name, wt2->tab[i].hash, wt2->tab[i].mode);
+            char *h1 = wt1->tab[i].hash, *h2 = wt2->tab[j].hash;
+            int same_hash = (h1 && h2) ? strcmp(h1, h2) == 0 : h1 == h2;
+            if (!same_hash || wt1->tab[i].mode != wt2->tab[j].mode){
+                insertFirst(*conflicts, buildCell(wt1->tab[i].name));
             }
         }
     }
 
+    WorkTree *sources[2] = {wt1, wt2};
+    for (int s = 0; s < 2; s++){
+        if (sources[s] == NULL) continue;
+        for(int i = 0; i < sources[s]->n; i++){
+            WorkFile *f = &sources[s]->tab[i];
+            if(!searchList(*conflicts, f->name)){
+                appendWorkTree(wt, f->name, f->hash, f->mode);
+            }
+        }
+    }
     return wt;
 }
 
-List* merge(char* remote_branch, char* message){
-    char *current_branch_name = getCurrentBranch();
-    char *current_branch = getRef(current_branch_name);
-
-    char *current_commit_path = commitPath(current_branch);
-    if(current_commit_path == NULL){
-        perror("Impossible de trouver le chemin du fichier correspondant à la branche");
-    }
-    
-    char *remote_commit_path = commitPath(getRef(remote_branch));
-    if(current_commit_path == NULL){
-        perror("Impossible de trouver le chemin du fichier correspondant à la branche ..");
-    }
-
-    Commit *current_commit = ftc(current_commit_path);
-    if(current_commit == NULL){
-        perror("Conversion vers commit du fichier  impossible..");
+// WorkTree du dernier commit d'une branche, ou NULL. Remplit *commit_hash.
+static WorkTree* branchWorkTree(char* branch, char** commit_hash){
+    *commit_hash = getRef(branch);
+    if (*commit_hash == NULL || (*commit_hash)[0] == '\0'){
+        printf("La branche %s n'a aucun commit.\n", branch);
         return NULL;
     }
-
-    Commit *remote_commit = ftc(remote_commit_path);
-    if(current_commit == NULL){
-        perror("Conversion vers commit du fichier  impossible..");
+    char* path = commitPath(*commit_hash);
+    Commit* c = path ? ftc(path) : NULL;
+    free(path);
+    if (c == NULL){
+        printf("Commit %s introuvable.\n", *commit_hash);
         return NULL;
     }
-
-    char *current_wt_hash = commitGet(current_commit, "tree");
-    if(current_wt_hash == NULL){
-        perror("Impossible de trouver tree dans le commit ");
+    char* wt_path = workTreePath(commitGet(c, "tree"));
+    WorkTree* wt = wt_path ? ftwt(wt_path) : NULL;
+    free(wt_path);
+    freeCommit(c);
+    if (wt == NULL){
+        printf("Contenu du commit %s introuvable.\n", *commit_hash);
     }
-    char *remote_wt_hash = commitGet(remote_commit, "tree");
-    if(remote_wt_hash == NULL){
-        perror("Impossible de trouver tree dans le commit ");
-    }
-    WorkTree *current_wt = ftwt(workTreePath(current_wt_hash));
-    if(current_wt == NULL){
-        perror("Conversion du worktree ");
-    }
-
-    WorkTree *remote_wt = ftwt(workTreePath(remote_wt_hash));
-    if(current_wt == NULL){
-        perror("Conversion du worktree ");
-    }
-
-    List *conflicts = initList();
-
-    WorkTree* merged_wt = mergeWorkTrees(current_wt, remote_wt, &conflicts);
-
-    if(sizeList(conflicts) > 0){
-        perror("La fusion de la branche  et rencontre des conflits");
-        return conflicts;
-    }
-
-    char *hash = saveWorkTree(merged_wt, ".");  
-
-    Commit *merged_commit = createCommit(hash);
-    
-    commitSet(merged_commit, "predecessor", current_wt_hash);
-    commitSet(merged_commit, "merged_predecessor", remote_wt_hash);
-
-    if(message != NULL){
-        commitSet(merged_commit, "message", remote_wt_hash);
-    }
-    
-    const char* commit_hash = blobCommit(merged_commit);
-
-    createUpdateRef(current_branch_name, (char*)commit_hash);
-    createUpdateRef("HEAD", (char*)commit_hash);
-
-    deleteRef(remote_branch);
-
-    restoreCommit((char*)commit_hash);
-
-    free(current_commit);
-    free(remote_commit);
-    free(remote_wt);
-    free(current_wt);
-    free(merged_wt);
-    free(current_wt_hash);
-    free(remote_wt_hash);
-    free(hash);
-    freeList(conflicts);
-    free(current_branch);
-    free(current_branch_name);
-    free(current_commit_path);
-    free(remote_commit_path);
-    free(merged_commit);
-    free((char*)commit_hash);
-
-    return NULL;
+    return wt;
 }
 
+// Fusionne remote_branch dans la branche courante.
+// Renvoie 0 si la fusion est faite, 1 en cas de conflits (*conflicts est alors
+// rempli, à libérer par l'appelant), -1 en cas d'erreur.
+int merge(char* remote_branch, char* message, List** conflicts){
+    *conflicts = NULL;
+    char *current_name = getCurrentBranch();
+    if (current_name == NULL){
+        return -1;
+    }
+    if (strcmp(current_name, remote_branch) == 0){
+        printf("Impossible de fusionner une branche avec elle-même.\n");
+        free(current_name);
+        return -1;
+    }
+
+    char *current_hash = NULL, *remote_hash = NULL;
+    WorkTree *current_wt = branchWorkTree(current_name, &current_hash);
+    WorkTree *remote_wt = current_wt ? branchWorkTree(remote_branch, &remote_hash) : NULL;
+    if (current_wt == NULL || remote_wt == NULL){
+        freeWT(current_wt);
+        free(current_hash);
+        free(remote_hash);
+        free(current_name);
+        return -1;
+    }
+
+    List *found = initList();
+    WorkTree *merged_wt = mergeWorkTrees(current_wt, remote_wt, &found);
+    int res;
+
+    if (*found != NULL){
+        *conflicts = found;
+        res = 1;
+    } else{
+        freeList(found);
+        // Le contenu des fichiers est déjà enregistré : il suffit d'enregistrer le WorkTree.
+        char *tree_hash = blobWorkTree(merged_wt);
+        Commit *merged_commit = createCommit(tree_hash);
+        commitSet(merged_commit, "predecessor", current_hash);
+        commitSet(merged_commit, "merged_predecessor", remote_hash);
+        if(message != NULL){
+            commitSet(merged_commit, "message", message);
+        }
+        char* commit_hash = blobCommit(merged_commit);
+
+        createUpdateRef(current_name, commit_hash);
+        createUpdateRef("HEAD", commit_hash);
+        deleteRef(remote_branch);
+        restoreCommit(commit_hash);
+
+        free(commit_hash);
+        freeCommit(merged_commit);
+        free(tree_hash);
+        res = 0;
+    }
+
+    freeWT(merged_wt);
+    freeWT(current_wt);
+    freeWT(remote_wt);
+    free(current_hash);
+    free(remote_hash);
+    free(current_name);
+    return res;
+}
+
+// Sur la branche branch, crée un commit qui retire les éléments de conflicts,
+// puis revient sur la branche courante.
 void createDeletionCommit(char *branch, List *conflicts, char* message){
     char *branchCour = getCurrentBranch();
-    myGitCheckoutBranch((char*)branch);
-
-    char *branch_hash = getRef((char*)branch);
-    if(branch_hash == NULL){
-        perror("Récupérer la référence semble impossible...");
-        free(branchCour);
+    if (branchCour == NULL){
         return;
     }
+    myGitCheckoutBranch(branch);
 
-    char *commit_path = commitPath(branch_hash);
-    if(commit_path == NULL){
-        perror("Transformer le hash en chemin a renvoyé null");
-        free(branch_hash);  
-        free(branchCour);
-        return;
-    }
-    free(branch_hash);
-
-
-    Commit *commit = ftc(commit_path);
-    if(commit == NULL){
-        perror("La conversion du fichier en commit a renvoyé null");
-        free(commit_path);
-        free(branchCour);
-        return;
-    }
-    free(commit_path);
-
-    char *wt_hash = commitGet(commit, "tree");
-    free(commit);
-    if(wt_hash == NULL){
-        perror("Commit[\"tree\"] = null");
-        free(branchCour);
-        return;
-    }
-
-    char *wt_path = workTreePath(wt_hash);
-    if(wt_path == NULL){
-        perror("La conversion en chemin a échoué..");
-        free(wt_hash);
-        free(branchCour);
-        return;
-    }
-    free(wt_hash);
-    
-    WorkTree *wt = ftwt(wt_path);
+    char *hash = NULL;
+    WorkTree *wt = branchWorkTree(branch, &hash);
+    free(hash);
     if(wt == NULL){
-        perror("ftwt a renvoyé null ");
+        myGitCheckoutBranch(branchCour);
         free(branchCour);
-        free(wt_path);
         return;
     }
-    free(wt_path);
-        
 
     remove(".add");
-
     createFile(".add");
-
-    for(int i = 0; i < wt->n; i++)
-        if(searchList(conflicts, wt->tab[i].name))
-        myGitAdd(wt->tab[i].name);
-
+    for(int i = 0; i < wt->n; i++){
+        if(!searchList(conflicts, wt->tab[i].name)){
+            myGitAdd(wt->tab[i].name);
+        }
+    }
     freeWT(wt);
 
-    myGitCommit((char*)branch, (char*)message);
-
+    myGitCommit(branch, message);
     myGitCheckoutBranch(branchCour);
-
     free(branchCour);
 }
-
-
-/*
-int main(){
-
-    WorkTree* wt1 = initWorkTree();
-    appendWorkTree(wt1, "WorkFile1", "FERGFVREGFVEQ", 000);
-    appendWorkTree(wt1, "WorkFile2", "FERGFREGRGRZE", 000);
-    appendWorkTree(wt1, "WorkFile3", "RGTRHRTVGR5HT", 000);
-
-    WorkTree* wt2 = initWorkTree();
-    appendWorkTree(wt2, "WorkFile1", "FERGFVREGFVEQ", 000);
-    appendWorkTree(wt2, "WorkFile2", "FEFDFREGRGRZE", 000);
-    appendWorkTree(wt2, "WorkFile5", "RGTRHRDSGR5HT", 000);
-
-
-    List *l = initList();
-    WorkTree *wt3 = mergeWorkTrees(wt1,wt2,&l);
-    char* ls = ltos(l);
-    printf("l: %s\n",ls);
-
-    char* swt3 = wtts(wt3);
-    printf("wt \n%s\n", swt3);
-
-
-    freeWT(wt1);
-    freeWT(wt2);
-    freeWT(wt3);
-    freeList(l);
-    free(ls);
-    free(swt3);
-
-
-    //merge("branche2", "merge?");
-
-    return 0;
-}
-*/

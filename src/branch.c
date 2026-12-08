@@ -4,19 +4,16 @@
 #include "../hdr/branch.h"
 
 void initBranch(){
-	FILE *f = fopen(".current_branch", "w");
-
-	if(f == NULL){
-		perror("Problème lors de l'ouverture du fichier .current_branch");
-		return;
+	if (writeFile(".current_branch", "master") != 0){
+		perror("Problème lors de l'écriture du fichier .current_branch");
 	}
-
-	fputs("master", f);
-	fclose(f);
 }
 
 int branchExists(char *branch){
-	List *refs = listdir(".refs/");
+	List *refs = listdir(".refs");
+	if (refs == NULL){
+		return 0;
+	}
 	int result = searchList(refs, branch) != NULL;
 	freeList(refs);
 	return result;
@@ -26,211 +23,109 @@ void createBranch(char *branch){
 	if(branch == NULL){
 		return;
 	}
-
 	char *hash = getRef("HEAD");
 	if(hash == NULL){
-		perror("HEAD est vide.\n");
 		return;
 	}
-
 	createUpdateRef(branch, hash);
-	
 	free(hash);
 }
 
+// Nom de la branche courante, ou NULL si le dépôt n'est pas initialisé.
 char *getCurrentBranch(){
-	FILE *f = fopen(".current_branch", "r");
-	char *buff = malloc(sizeof(char) * 100);
-
-	fgets(buff, 100, f);
-	fclose(f);
-
+	char* buff = readFile(".current_branch");
+	if (buff == NULL){
+		printf("Branche courante inconnue : lancez d'abord init.\n");
+		return NULL;
+	}
+	buff[strcspn(buff, "\r\n")] = '\0';
 	return buff;
 }
 
+// Chemin du fichier d'un commit, ou NULL si le hash est vide ou invalide.
 char* commitPath(char* hash){
-
-	if(hash == NULL){
-		perror("Tentative de conversion avec un hash null");
-		return NULL;
-	}
-
 	char *hash_path = hashToPath(hash);
-
 	if(hash_path == NULL){
-		perror("hashToPath a renvoyé NULL");
 		return NULL;
 	}
-
-	char *path = malloc(sizeof(char) * 1000);
-
-	
-	sprintf(path,"%s.c",hash_path);
-	free(hash_path);
-
-	return path;
+	strcat(hash_path, ".c");
+	return hash_path;
 }
 
-void printBranch(char *branch){
-	
-	char *commit_hash = getRef(branch);
-	char *path = commitPath(commit_hash);
-	
-	Commit *c = ftc(path);
-
-	if(path==NULL) free(path);
-	
-	while(c != NULL){
-		char *msg = commitGet(c, "message");
-		char *prev = commitGet(c, "predecessor");
-		if(msg) {
-			printf("%s => \"%s\"\n", commit_hash, msg);
-		}
-
-		else{
-			printf("%s\n", commit_hash);
-		}
-
-		if(prev){
-			free(commit_hash);
-			commit_hash = strdup(prev);
-
-			free(path);
-			path = commitPath(commit_hash);
-			
-			freeCommit(c);
-			c = ftc(path);
-			
-			if (c == NULL){
-				perror("ftc a renvoyé null..");
-				if(path){
-					free(path);
-				}
-				break;
-			}
-
-			if(path){
-				free(path);
-			} 
-		}
-
-		else {
-			free(commit_hash);
-			freeCommit(c);
-			c = NULL;
-		}
+// Commit correspondant au hash, ou NULL s'il est introuvable.
+static Commit* loadCommit(char* hash){
+	char* path = commitPath(hash);
+	if (path == NULL){
+		return NULL;
 	}
+	Commit* c = ftc(path);
 	free(path);
+	return c;
 }
 
-List *branchList( char *branch){
-	List *L = initList();
+// Affiche les commits de la branche, du plus récent au plus ancien.
+void printBranch(char *branch){
+	char *hash = getRef(branch);
+	while (hash != NULL && hash[0] != '\0'){
+		Commit* c = loadCommit(hash);
+		if (c == NULL){
+			printf("Commit %s introuvable.\n", hash);
+			break;
+		}
+		char *msg = commitGet(c, "message");
+		if (msg){
+			printf("%s => \"%s\"\n", hash, msg);
+		} else{
+			printf("%s\n", hash);
+		}
+		char *prev = commitGet(c, "predecessor");
+		free(hash);
+		hash = prev ? strdup(prev) : NULL;
+		freeCommit(c);
+	}
+	free(hash);
+}
 
+// Hash des commits de la branche, du plus ancien au plus récent.
+List *branchList(char *branch){
 	char *hash = getRef(branch);
 	if(hash == NULL){
-		perror("getRef() a renvoye NULL");
 		return NULL;
 	}
-	
-	char *path = commitPath(hash);
-	if(path == NULL){
-		perror("commitPath() a renvoye NULL");
-		free(hash);
-		return NULL;
-	}
-
-	Commit *c = ftc(path);
-	if(c == NULL){
-		perror("La conversion de () a échoué");
-		free(hash); 
-		free(path);
-		return NULL;
-	}
-
-	while(c != NULL){
+	List *L = initList();
+	while (hash != NULL && hash[0] != '\0'){
+		Commit* c = loadCommit(hash);
+		if (c == NULL){
+			break;
+		}
 		insertFirst(L, buildCell(hash));
 		char *prev = commitGet(c, "predecessor");
-
-		if(path){
-		//free(path);
-		}
-		if(hash){
 		free(hash);
-		}
-
-		if(prev){
-		hash = strdup(prev); // On duplique pour facilité la libération de mémoire
-		free(path);
-		path = commitPath(hash);
-
+		hash = prev ? strdup(prev) : NULL;
 		freeCommit(c);
-		c = ftc(path);
-		}
-		else {
-		freeCommit(c);
-		c = NULL;
-		}
 	}
-
-	free(path);
-
+	free(hash);
 	return L;
 }
 
 List *getAllCommits(){
 	List *L = initList();
 	List *content = listdir(".refs");
-
+	if (content == NULL){
+		return L;
+	}
 	for(Cell *cursor = *content; cursor != NULL; cursor = cursor->next){
 		if(cursor->data[0] == '.') continue;
 
 		List *list = branchList(cursor->data);
-		Cell *cell = *list;
-
-		while(cell != NULL){
+		if (list == NULL) continue;
+		for (Cell *cell = *list; cell != NULL; cell = cell->next){
 			if(searchList(L, cell->data) == NULL){
 				insertFirst(L, buildCell(cell->data));
 			}
-			cell = cell->next;
 		}
-
 		freeList(list);
 	}
-
 	freeList(content);
-
 	return L;
 }
-
-
-/*
-
-int main(){
-	//initBranch();
-
-	//printf("%d\n", branchExists("test"));
-
-	//createBranch("branch1");
-
-	//char* branche = getCurrentBranch();
-    //printf("%s\n", branche);
-    //free(branche);
-
-	//printBranch("master");
-
-	
-	// List* l = branchList("master");
-	// char* ls = ltos(l);
-	// printf("%s\n",ls);
-	// free(ls);
-	// freeList(l);
-	
-
-	List* l = getAllCommits();
-	char* ls = ltos(l);
-	printf("%s\n",ls);
-	free(ls);
-	freeList(l);
-
-	return 0;
-}*/

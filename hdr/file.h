@@ -12,6 +12,9 @@ int isFile(const char *path);
 void cp(char *to, char *from);
 char* hashToPath(char* hash);
 void blobFile(char* file);
+char* readFile(const char* path);
+int writeFile(const char* path, const char* content);
+int ensureDir(const char* path);
 
 
 #endif

@@ -2,6 +2,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../hdr/list.h"
+#include "../hdr/file.h"
+
+// strndup n'existe pas partout (MinGW notamment).
+static char* copy_n(const char* s, size_t n){
+    char* res = malloc(n + 1);
+    memcpy(res, s, n);
+    res[n] = '\0';
+    return res;
+}
 
 List* initList(){
     List* l = (List*)malloc(sizeof(List));
@@ -30,13 +39,10 @@ void freeCell(Cell* c){
 }
 
 void freeList(List *l){
-    if(*l==NULL){
-        free(l);
+    if(l == NULL){
         return;
     }
-
     Cell *c = *l;
-
     while(c != NULL){
         Cell *c2 = c;
         c = c->next;
@@ -44,37 +50,28 @@ void freeList(List *l){
     }
     free(l);
 }
-    
 
 char* ctos(Cell* c){
     return c->data;
 }
 
+// Concatène les éléments de la liste, séparés par '|'.
 char* ltos(List* L){
-    int len = 0;
-    Cell* courant = *L;
-
-    while (courant != NULL){
-        len += strlen(courant->data) + 1; // Ajouter 1 pour le séparateur '|'
-        courant = courant->next;
+    size_t len = 1; // '\0' final
+    for (Cell* courant = *L; courant != NULL; courant = courant->next){
+        len += strlen(courant->data) + 1; // +1 pour le séparateur '|'
     }
 
-    char* res = (char*)malloc(len * sizeof(char));
+    char* res = (char*)malloc(len);
     res[0] = '\0';
-
-    // Concaténer les chaînes de toutes les cellules avec le séparateur '|'
-    courant = *L;
-    while (courant != NULL){
+    for (Cell* courant = *L; courant != NULL; courant = courant->next){
         strcat(res, courant->data);
         if (courant->next != NULL){
             strcat(res, "|");
         }
-        courant = courant->next;
     }
-
     return res;
 }
-
 
 Cell* listGet(List* L, int i){
     Cell* courant = *L;
@@ -87,116 +84,61 @@ Cell* listGet(List* L, int i){
 }
 
 Cell* searchList(List* L, char* str){
-    Cell* courant = *L;
-    while (courant != NULL){
+    if (L == NULL){
+        return NULL;
+    }
+    for (Cell* courant = *L; courant != NULL; courant = courant->next){
         if (strcmp(courant->data, str) == 0){
             return courant;
         }
-        courant = courant->next;
     }
-    freeCell(courant);
     return NULL;
 }
 
+// Inverse de ltos : "a|b|c" -> liste a, b, c (dans cet ordre).
 List* stol(char* s){
     List* L = initList();
-    if (*s == '\0'){
-        return L;
-    }
-
-    Cell* courant = NULL;
+    Cell* dernier = NULL;
     char* deb = s;
-    char* fin = s;
-
-    while (*fin != '\0'){
-        if (*fin == '|'){
-            char* name = strndup(deb, fin - deb);
-            Cell* c = buildCell(name);
-            free(name);
-            if (courant != NULL){
-                courant->next = c;
-            }
-            else{
-                *L = c;
-            }
-            courant = c;
-            deb = fin + 1;
+    while (*deb != '\0'){
+        char* fin = strchr(deb, '|');
+        size_t n = fin ? (size_t)(fin - deb) : strlen(deb);
+        // Ignore un éventuel retour à la ligne final.
+        while (n > 0 && (deb[n-1] == '\n' || deb[n-1] == '\r')){
+            n--;
         }
-        fin++;
-    }
-    if (deb != fin){
-        char* name = strndup(deb, fin - deb);
+        char* name = copy_n(deb, n);
         Cell* c = buildCell(name);
         free(name);
-        if (courant != NULL){
-            courant->next = c;
-        }
-        else{
+        if (dernier != NULL){
+            dernier->next = c;
+        } else{
             *L = c;
         }
+        dernier = c;
+        if (fin == NULL){
+            break;
+        }
+        deb = fin + 1;
     }
-
     return L;
 }
 
 void ltof(List* L, char* path){
-    FILE* f = fopen(path, "w");
-    if (f == NULL){
-        printf("Erreur");
-        return;
-    }
     char* list_str = ltos(L);
-    fprintf(f, "%s", list_str);
-    fclose(f);
+    if (writeFile(path, list_str) != 0){
+        printf("Erreur : impossible d'écrire %s\n", path);
+    }
     free(list_str);
 }
 
 List* ftol(char* path){
-    FILE* f = fopen(path, "r"); 
-    if (f == NULL){ 
-        printf("Erreur");
+    char* content = readFile(path);
+    if (content == NULL){
+        printf("Erreur : impossible de lire %s\n", path);
         return NULL;
     }
-    char s[256]; 
-    fgets(s, 256, f); 
-    fclose(f); 
-    List* L = stol(s); 
+    List* L = stol(content);
+    free(content);
     return L;
 }
-
-/*                                      //  VALGRINDED
-int main(){
-    List* l = initList();
-    Cell* c = buildCell("cell");
-    Cell* c2 = buildCell("cell2");
-    Cell* c3 = buildCell("cell3");
-
-    insertFirst(l, c);
-    insertFirst(l, c2);
-    insertFirst(l, c3);
-
-    char *l1 = ltos(l);
-    printf("%s",l1);
-    free(l1);
-
-    Cell* lg = listGet(l,1);
-    Cell* ls = searchList(l,"cell"); 
-
-    printf("\n");
-
-    char* chaine = "cell|cell2|cell3";
-    List* l2 = stol(chaine);
-
-    ltof(l,"tmp.txt");
-
-    List* l3 = ftol("tmp.txt");
-
-    freeList(l);
-    freeList(l2);
-    freeList(l3);
-
-
-
-    return 0;
-}
-*/
